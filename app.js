@@ -248,17 +248,32 @@ function vLogin() {
 function vMessage(title, text) {
   return envBand() + '<div class="login"><div class="logo">OG <b>SKILLS</b>-PASS</div><div class="card"><h1 class="h1" style="font-size:26px">' + esc(title) + '</h1><p class="sub" style="margin-top:8px">' + text + '</p><button class="btn ghost" data-act="logout">Abmelden</button></div></div>';
 }
+/* ---- Suche (Lead-Coach und Tresen) ---- */
+const qWords = () => String(S.ui.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+function courseText(c) { return [c.name, c.when, c.level, S.kinds[c.kind], coachNames(c)].join(' ').toLowerCase(); }
+function matchCourse(c) { const w = qWords(); if (!w.length) return true; const hay = courseText(c) + ' ' + c.kids.map(k => String(S.kids[k] || '').toLowerCase()).join(' '); return w.every(x => hay.includes(x)); }
+function kidsShown(c) { const w = qWords(); if (!w.length) return c.kids; const ct = courseText(c); if (w.every(x => ct.includes(x))) return c.kids; return c.kids.filter(k => { const n = String(S.kids[k] || '').toLowerCase(); return w.every(x => n.includes(x) || ct.includes(x)); }); }
+const searchBox = ph => '<div class="fld"><input id="q_box" type="search" autocomplete="off" placeholder="' + ph + '" aria-label="Suchen" value="' + esc(S.ui.q || '') + '"></div>';
+function courseCards(list, u) {
+  return list.map(c => {
+    const tasks = tasksOf(c); let filled = 0; const total = tasks.length * c.kids.length;
+    tasks.forEach(t => c.kids.forEach(k => { if (hasVal(t, getV(c.id, t.id, k))) filled++; }));
+    return '<button class="ccard" data-act="course" data-id="' + c.id + '"><div class="n">' + esc(c.name) + '<span class="pill">' + esc(c.level) + '</span></div><div class="m">' + esc(c.when) + ' · ' + (c.loaded || u.role !== 'coach' ? c.kids.length + ' Kinder · ' : '') + esc(coachNames(c) || 'ohne Coach') + '</div>' + (total ? '<div class="pbar"><i style="width:' + Math.round(filled / total * 100) + '%"></i></div>' : '') + '</button>';
+  }).join('') || '<div class="card mut">' + (S.ui.q ? 'Nichts gefunden.' : 'Noch keine Kurse' + (u.role === 'coach' ? '. Unten kannst du einen Kurs übernehmen.' : '. Lege sie unter Verwaltung an.')) + '</div>';
+}
+function admCourseList() {
+  const list = S.courses.filter(matchCourse);
+  return list.map(c => '<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><div><b>' + esc(c.name) + '</b><div class="mut">' + esc(c.when) + ' · ' + esc(S.kinds[c.kind] || c.kind) + ' · ' + esc(coachNames(c) || 'ohne Coach') + '</div></div><button class="btn ghost sm" data-act="editcourse" data-id="' + c.id + '">Bearbeiten</button></div>' + kidsShown(c).map(k => '<div class="kidrow"><span>' + esc(S.kids[k]) + '</span><div class="row" style="flex:0 0 auto;flex-wrap:nowrap"><select data-move="' + k + '" data-from="' + c.id + '" aria-label="Kind verschieben"><option value="">Verschieben nach …</option>' + S.courses.filter(x => x.id !== c.id).map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + '</select><button class="btn danger sm" data-act="rmkid" data-k="' + k + '" data-c="' + c.id + '" aria-label="Kind entfernen">×</button></div></div>').join('') + '<div class="kidrow"><input id="ak_' + c.id + '" placeholder="Kind hinzufügen (Vor- und Nachname)" aria-label="Neues Kind"><button class="btn sm" data-act="addkid" data-c="' + c.id + '">＋</button></div></div>').join('') || '<div class="card mut">' + (S.ui.q ? 'Nichts gefunden.' : 'Noch keine Kurse.') + '</div>';
+}
 function vCourses() {
   const list = visible(), u = user();
   if (!S.cfgReady) {
     return '<h1 class="h1">Einrichtung</h1>' + (u.role === 'lead' ? '<div class="card"><p class="sub">Die Datenbank ist noch leer. Lade einmalig die Standard-Aufgaben, Stages und das Semester aus dem PDF. Danach kannst du alles unter Verwaltung ändern.</p><button class="btn" data-act="seed">Standard aus dem PDF laden</button></div>' : '<div class="card mut">Die App wird gerade eingerichtet. Bitte frag den Lead-Coach.</div>');
   }
-  let h = '<h1 class="h1">' + (u.role === 'coach' ? 'Meine Kurse' : 'Alle Kurse') + '</h1><div class="sub">' + esc(semLine(S.semester)) + ' · ' + list.length + ' Kurse</div>';
-  h += list.map(c => {
-    const tasks = tasksOf(c); let filled = 0; const total = tasks.length * c.kids.length;
-    tasks.forEach(t => c.kids.forEach(k => { if (hasVal(t, getV(c.id, t.id, k))) filled++; }));
-    return '<button class="ccard" data-act="course" data-id="' + c.id + '"><div class="n">' + esc(c.name) + '<span class="pill">' + esc(c.level) + '</span></div><div class="m">' + esc(c.when) + ' · ' + (c.loaded || u.role !== 'coach' ? c.kids.length + ' Kinder · ' : '') + esc(coachNames(c) || 'ohne Coach') + '</div>' + (total ? '<div class="pbar"><i style="width:' + Math.round(filled / total * 100) + '%"></i></div>' : '') + '</button>';
-  }).join('') || '<div class="card mut">Noch keine Kurse' + (u.role === 'coach' ? '. Unten kannst du einen Kurs übernehmen.' : '. Lege sie unter Verwaltung an.') + '</div>';
+  const showSearch = u.role !== 'coach';
+  let h = '<h1 class="h1">' + (u.role === 'coach' ? 'Meine Kurse' : 'Alle Kurse') + '</h1><div class="sub">' + esc(semLine(S.semester)) + ' · ' + (u.role !== 'coach' && S.ui.q ? list.filter(matchCourse).length + ' von ' + list.length : list.length) + ' Kurse</div>';
+  if (showSearch) h += searchBox('Suchen: Kurs, Coach oder Kind');
+  h += '<div id="clist">' + courseCards(showSearch ? list.filter(matchCourse) : list, u) + '</div>';
   if (u.role === 'coach') {
     const others = S.courses.filter(c => !isCoachOf(c));
     h += '<div class="row" style="margin-top:6px"><button class="btn ghost sm" data-act="togglejoin">＋ Kurs übernehmen</button></div>';
@@ -359,7 +374,7 @@ const coachUsers = () => S.usersList.filter(u => u.role === 'coach');
 const coachOpts = () => coachUsers().map(u => '<option value="' + u.uid + '">' + esc(u.name) + '</option>').join('');
 function admCourses() {
   let h = '<div class="cat"><h3>Kurse und Kinder</h3></div>';
-  h += S.courses.map(c => '<div class="card" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><div><b>' + esc(c.name) + '</b><div class="mut">' + esc(c.when) + ' · ' + esc(S.kinds[c.kind] || c.kind) + ' · ' + esc(coachNames(c) || 'ohne Coach') + '</div></div><button class="btn ghost sm" data-act="editcourse" data-id="' + c.id + '">Bearbeiten</button></div>' + c.kids.map(k => '<div class="kidrow"><span>' + esc(S.kids[k]) + '</span><div class="row" style="flex:0 0 auto;flex-wrap:nowrap"><select data-move="' + k + '" data-from="' + c.id + '" aria-label="Kind verschieben"><option value="">Verschieben nach …</option>' + S.courses.filter(x => x.id !== c.id).map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + '</select><button class="btn danger sm" data-act="rmkid" data-k="' + k + '" data-c="' + c.id + '" aria-label="Kind entfernen">×</button></div></div>').join('') + '<div class="kidrow"><input id="ak_' + c.id + '" placeholder="Kind hinzufügen (Vor- und Nachname)" aria-label="Neues Kind"><button class="btn sm" data-act="addkid" data-c="' + c.id + '">＋</button></div></div>').join('') || '<div class="card mut">Noch keine Kurse.</div>';
+  h += searchBox('Suchen: Kurs, Coach oder Kind') + '<div id="alist">' + admCourseList() + '</div>';
   h += '<div class="cat"><h3>Import aus Excel</h3></div><div class="card"><div class="mut" style="margin-bottom:8px">Zwei Spalten aus Excel hier einfügen: Name, dann Kursname (oder ein Teil davon). Kurse, die es noch nicht gibt, kann die App für dich anlegen.</div><div class="fld mono"><textarea id="imp" aria-label="Importliste" placeholder="Anna Beispiel&#9;MoB1&#10;Paul Probe&#9;Acro">' + esc(S.ui.impText || '') + '</textarea></div><label class="chk"><input type="checkbox" id="imp_auto">Fehlende Kurse automatisch anlegen (Kursname = Text aus Spalte 2)</label><div class="fld"><label for="imp_kind">Kurstyp für automatisch angelegte Kurse</label><select id="imp_kind">' + Object.entries(S.kinds).map(([id, l]) => '<option value="' + id + '">' + esc(l) + '</option>').join('') + '</select></div><div class="row"><button class="btn" data-act="import">Importieren</button></div>' + (S.ui.impMsg ? '<div style="margin-top:10px;color:var(--ok)">' + esc(S.ui.impMsg) + '</div>' : '') + '</div>';
   h += '<div class="cat"><h3>Neuer Kurs</h3></div><div class="card"><div class="fld"><label for="nc_name">Name</label><input id="nc_name" placeholder="z. B. SaP Parkour Einsteiger"></div><div class="fld"><label for="nc_when">Tag und Zeit</label><input id="nc_when" placeholder="Sa 10:00"></div><div class="fld"><label for="nc_kind">Kurstyp</label><select id="nc_kind">' + Object.entries(S.kinds).map(([id, l]) => '<option value="' + id + '">' + esc(l) + '</option>').join('') + '</select></div><div class="fld"><label for="nc_coach">Coach</label><select id="nc_coach"><option value="">ohne Coach</option>' + coachOpts() + '</select></div><button class="btn" data-act="newcourse">Kurs anlegen</button></div>';
   return h;
@@ -709,6 +724,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const id = e.target.id;
+  if (id === 'q_box') {
+    S.ui.q = e.target.value; const cl = document.getElementById('clist'), al = document.getElementById('alist');
+    if (cl) cl.innerHTML = courseCards(visible().filter(matchCourse), user()); if (al) al.innerHTML = admCourseList();
+  }
   if (id === 'imp') S.ui.impText = e.target.value;
   if (id === 'lg_mail') S.ui.lgMail = e.target.value;
 });
