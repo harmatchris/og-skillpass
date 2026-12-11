@@ -24,6 +24,7 @@ const clean = o => JSON.parse(JSON.stringify(o));
 const course = id => S.courses.find(c => c.id === id);
 const user = () => S.profile || { role: 'none', name: '', uid: '' };
 const taskDef = id => { const d = S.tasks[id] || S.custom[id]; return d ? Object.assign({ id }, d) : null; };
+const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
 const isCoachOf = c => !!(c.coaches && c.coaches[user().uid]);
 const coachNames = c => Object.values(c.coaches || {}).join(', ');
@@ -74,9 +75,9 @@ function certVal(t, v) {
   switch (t.type) {
     case 'stars': return { big: starsHtml(v, t.max || 5), sub: v + ' von ' + (t.max || 5) + ' Sternen', compact: starsHtml(v, t.max || 5) };
     case 'level': { const a = lvSet(v), w = (a.length > 1 ? 'Level ' : 'Level ') + a.join(' + '); return { big: w, sub: a.length > 1 ? a.length + ' von ' + (t.max || 3) + ' Leveln' : '', compact: w, txt: true }; }
-    case 'pm': { const w = { p: 'gekonnt', m: 'teilweise', x: 'noch nicht' }[v]; return { big: w, sub: '', compact: w, txt: true }; }
+    case 'pm': { const g = { p: ['✓', '#1f9d4d'], m: ['~', '#d39e00'], x: ['✗', '#c0392b'] }[v], h = '<span style="color:' + g[1] + '">' + g[0] + '</span>'; return { big: h, sub: '', compact: h }; }
     case 'num': case 'time': { const b = fmt(bestOf(t, v)); return { big: b + '<small>' + esc(t.unit) + '</small>', sub: 'Bestwert', compact: b + ' ' + esc(t.unit) }; }
-    case 'stage': { const m = stMap(v), ks = Object.keys(m); return { big: ks.map(k => esc(stgInfo(k).label)).join(' · '), sub: ks.map(k => stPts(k, m[k]) + ' von ' + stgInfo(k).n).join(' · ') + ' Checkpoints', compact: ks.map(k => esc(stgInfo(k).label) + ' ' + stPts(k, m[k]) + '/' + stgInfo(k).n).join(', '), txt: true, wrap: true }; }
+    case 'stage': { const m = stMap(v), ks = Object.keys(m); return { big: ks.map(k => esc(stgInfo(k).label)).join(' · '), sub: ks.map(k => stPts(k, m[k]) + ' von ' + stgInfo(k).n).join(' · ') + ' Checkpoints', compact: ks.map(k => esc(stgInfo(k).label) + ' ' + stPts(k, m[k]) + '/' + stgInfo(k).n).join('<br>'), txt: true, wrap: true }; }
   }
 }
 function certItems(c, k) {
@@ -204,8 +205,15 @@ FB.onAuth(u => {
 
 /* ================= Urkunde ================= */
 function sheetHead() { return '<div class="sh-logo">OG <b>SKILLS</b>-PASS</div><div class="sh-stars">★ ★ ★ ★ ★</div>'; }
-function sheetFoot() { return '<div class="sh-foot"><div class="ln">Coach</div><div class="sh-seal">OG<span>BASEL</span></div><div class="ln">Unterschrift</div></div>'; }
-function sheetFront(c, k) {
+function sheetFoot() { return '<div class="sh-foot"><div class="sh-seal">OG<span>BASEL</span></div></div>'; }
+/* Passt der Inhalt nicht auf eine A4-Seite, wird die Dichte schrittweise erhöht (d0 bis d4). */
+function sheetFits(html) {
+  const t = document.createElement('div'); t.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden'; t.innerHTML = html; document.body.appendChild(t);
+  const sh = t.firstElementChild, ok = sh.scrollHeight <= sh.clientHeight + 1; t.remove(); return ok;
+}
+function fitSheet(build) { let h; for (let d = 0; d <= 4; d++) { h = build(d); if (sheetFits(h)) return h; } return h; }
+function sheetFront(c, k) { return fitSheet(d => sheetFrontD(c, k, d)); }
+function sheetFrontD(c, k, d) {
   const items = certItems(c, k), n = items.length; let body = '';
   if (!n) body = '<div class="empty-c">Noch keine Skills eingetragen.</div>';
   else if (n <= 3) body = '<div class="sh-label">Das hat ' + esc(String(S.kids[k] || '').split(' ')[0]) + ' geschafft</div><div class="heroes n' + n + '">' + items.map(i => '<div class="hero"><div class="hc">' + esc(i.cat) + '</div><div class="hn">' + esc(i.name) + '</div><div class="hv ' + (i.txt ? 'txt' : '') + '">' + i.big + '</div>' + (i.sub ? '<div class="hs">' + esc(i.sub) + '</div>' : '') + '</div>').join('') + '</div>';
@@ -213,12 +221,13 @@ function sheetFront(c, k) {
     const cats = [...new Set(items.map(i => i.cat))];
     body = '<div class="sh-label">Absolvierte Skills</div><div class="boxes">' + cats.map(cat => '<div class="box"><h4>' + esc(cat) + '</h4>' + items.filter(i => i.cat === cat).map(i => '<div class="r"><span>' + esc(i.name) + '</span><b' + (i.wrap ? ' class="w"' : '') + '>' + i.compact + '</b></div>').join('') + '</div>').join('') + '</div>';
   }
-  return '<section class="sheet">' + sheetHead() + '<div class="sh-kicker">Urkunde</div><div class="sh-name">' + esc(S.kids[k]) + '</div><div class="sh-course">' + esc(c.name) + '</div><div class="sh-meta">' + esc(semLine(S.semester)) + '</div><div class="sh-meta">' + esc(c.when) + ' · Coach: ' + esc(coachNames(c)) + '</div><span class="sh-lvl">' + esc(c.level) + '</span><div class="sh-body">' + body + '</div>' + sheetFoot() + '</section>';
+  return '<section class="sheet d' + d + '">' + sheetHead() + '<div class="sh-kicker">Urkunde</div><div class="sh-name">' + esc(S.kids[k]) + '</div><div class="sh-course">' + esc(c.name) + '</div><div class="sh-meta">' + esc(semLine(S.semester)) + '</div><div class="sh-meta">' + esc(c.when) + ' · Coach: ' + esc(coachNames(c)) + '</div><span class="sh-lvl">' + esc(c.level) + '</span><div class="sh-body">' + body + '</div>' + sheetFoot() + '</section>';
 }
-function sheetBack(c, k) {
+function sheetBack(c, k) { return fitSheet(d => sheetBackD(c, k, d)); }
+function sheetBackD(c, k, d) {
   const secs = compRows(c, k), total = secs.reduce((a, s) => a + s.rows.length, 0);
   const body = total ? '<div class="cmp ' + (total <= 4 ? 'few' : '') + '">' + secs.map(s => '<div class="cs"><h4>' + esc(s.cat) + '</h4>' + s.rows.map(r => '<div class="r"><span>… ' + esc(r.label) + '</span><span class="g g' + r.g + '">' + GL[r.g] + '</span></div>').join('') + '</div>').join('') + '</div>' : '<div class="empty-c">Noch keine Kompetenzen bewertet.</div>';
-  return '<section class="sheet">' + sheetHead() + '<div class="sh-kicker">Kompetenzraster · Ich kann …</div><div class="sh-name">' + esc(S.kids[k]) + '</div><div class="sh-meta">' + esc(semLine(S.semester)) + '</div><div class="sh-body">' + body + (total ? '<div class="legend">✓ ☺ 😐 ☹</div>' : '') + '</div>' + sheetFoot() + '</section>';
+  return '<section class="sheet d' + d + '">' + sheetHead() + '<div class="sh-kicker">Kompetenzraster · Ich kann …</div><div class="sh-name">' + esc(S.kids[k]) + '</div><div class="sh-meta">' + esc(semLine(S.semester)) + '</div><div class="sh-body">' + body + (total ? '<div class="legend">✓ ☺ 😐 ☹</div>' : '') + '</div>' + sheetFoot() + '</section>';
 }
 /* Archiv-Ansicht: die Daten des alten Semesters vorübergehend einsetzen */
 function archData(a) {
@@ -258,7 +267,7 @@ function courseCards(list, u) {
   return list.map(c => {
     const tasks = tasksOf(c); let filled = 0; const total = tasks.length * c.kids.length;
     tasks.forEach(t => c.kids.forEach(k => { if (hasVal(t, getV(c.id, t.id, k))) filled++; }));
-    return '<button class="ccard" data-act="course" data-id="' + c.id + '"><div class="n">' + esc(c.name) + '<span class="pill">' + esc(c.level) + '</span></div><div class="m">' + esc(c.when) + ' · ' + (c.loaded || u.role !== 'coach' ? c.kids.length + ' Kinder · ' : '') + esc(coachNames(c) || 'ohne Coach') + '</div>' + (total ? '<div class="pbar"><i style="width:' + Math.round(filled / total * 100) + '%"></i></div>' : '') + '</button>';
+    return '<button class="ccard" data-act="course" data-id="' + c.id + '"><div class="n">' + esc(c.name) + '<span class="pill">' + esc(c.level) + '</span></div><div class="m">' + esc(c.when) + ' · ' + (c.loaded || u.role !== 'coach' ? pl(c.kids.length, 'Kind', 'Kinder') + ' · ' : '') + esc(coachNames(c) || 'ohne Coach') + '</div>' + (total ? '<div class="pbar"><i style="width:' + Math.round(filled / total * 100) + '%"></i></div>' : '') + '</button>';
   }).join('') || '<div class="card mut">' + (S.ui.q ? 'Nichts gefunden.' : 'Noch keine Kurse' + (u.role === 'coach' ? '. Unten kannst du einen Kurs übernehmen.' : '. Lege sie unter Verwaltung an.')) + '</div>';
 }
 function admCourseList() {
@@ -271,7 +280,7 @@ function vCourses() {
     return '<h1 class="h1">Einrichtung</h1>' + (u.role === 'lead' ? '<div class="card"><p class="sub">Die Datenbank ist noch leer. Lade einmalig die Standard-Aufgaben, Stages und das Semester aus dem PDF. Danach kannst du alles unter Verwaltung ändern.</p><button class="btn" data-act="seed">Standard aus dem PDF laden</button></div>' : '<div class="card mut">Die App wird gerade eingerichtet. Bitte frag den Lead-Coach.</div>');
   }
   const showSearch = u.role !== 'coach';
-  let h = '<h1 class="h1">' + (u.role === 'coach' ? 'Meine Kurse' : 'Alle Kurse') + '</h1><div class="sub">' + esc(semLine(S.semester)) + ' · ' + (u.role !== 'coach' && S.ui.q ? list.filter(matchCourse).length + ' von ' + list.length : list.length) + ' Kurse</div>';
+  let h = '<h1 class="h1">' + (u.role === 'coach' ? 'Meine Kurse' : 'Alle Kurse') + '</h1><div class="sub">' + esc(semLine(S.semester)) + ' · ' + (u.role !== 'coach' && S.ui.q ? list.filter(matchCourse).length + ' von ' + list.length + ' Kursen' : pl(list.length, 'Kurs', 'Kurse')) + '</div>';
   if (showSearch) h += searchBox('Suchen: Kurs, Coach oder Kind');
   h += '<div id="clist">' + courseCards(showSearch ? list.filter(matchCourse) : list, u) + '</div>';
   if (u.role === 'coach') {
@@ -286,7 +295,7 @@ function vCourse() {
   if (!c) return vCourses();
   const tabs = u.role === 'desk' ? [['cert', 'Urkunden']] : [['tasks', 'Aufgaben'], ['comp', 'Kompetenzen'], ['cert', 'Urkunden']];
   if (u.role === 'desk') S.tab = 'cert';
-  let h = '<button class="back" data-act="home">← Alle Kurse</button><h1 class="h1">' + esc(c.name) + '</h1><div class="sub">' + esc(c.when) + ' · ' + c.kids.length + ' Kinder<span class="pill">' + esc(c.level) + '</span>' + (u.role === 'coach' ? ' · <button class="mut" style="text-decoration:underline" data-act="leave" data-id="' + c.id + '">Kurs abgeben</button>' : '') + '</div>';
+  let h = '<button class="back" data-act="home">← Alle Kurse</button><h1 class="h1">' + esc(c.name) + '</h1><div class="sub">' + esc(c.when) + ' · ' + pl(c.kids.length, 'Kind', 'Kinder') + '<span class="pill">' + esc(c.level) + '</span>' + (u.role === 'coach' ? ' · <button class="mut" style="text-decoration:underline" data-act="leave" data-id="' + c.id + '">Kurs abgeben</button>' : '') + '</div>';
   h += '<div class="tabs">' + tabs.map(([id, l]) => '<button data-act="tab" data-id="' + id + '" class="' + (S.tab === id ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
   if (S.tab === 'tasks') h += tabTasks(c); else if (S.tab === 'comp') h += tabComp(c); else h += tabCert(c);
   return h;
@@ -357,7 +366,7 @@ function vCert() {
   let h = '<button class="back" data-act="course" data-id="' + c.id + '">← ' + esc(c.name) + '</button><div class="row" style="justify-content:space-between;margin-bottom:10px"><div><b>' + esc(S.kids[k]) + '</b><div class="mut">' + certItems(c, k).length + ' Skills auf der Vorderseite</div></div><div class="row"><button class="btn ghost sm" data-act="certnav" data-k="' + (prev || '') + '" aria-label="Vorheriges Kind" ' + (prev ? '' : 'disabled style="opacity:.4"') + '>←</button><button class="btn ghost sm" data-act="certnav" data-k="' + (next || '') + '" aria-label="Nächstes Kind" ' + (next ? '' : 'disabled style="opacity:.4"') + '>→</button></div></div>';
   h += '<div class="tabs"><button class="' + (S.side === 'front' ? 'on' : '') + '" data-act="side" data-id="front">Vorderseite</button><button class="' + (S.side === 'back' ? 'on' : '') + '" data-act="side" data-id="back">Rückseite</button></div>';
   h += '<div class="prevwrap"><div class="sheet-scale">' + (S.side === 'front' ? sheetFront(c, k) : sheetBack(c, k)) + '</div></div>';
-  h += '<div class="row" style="margin-top:14px"><button class="btn" data-act="print" data-k="' + k + '">Diese Urkunde drucken</button></div><div class="mut" style="margin-top:8px">Der Semester-Zeitraum steht oben, unterschrieben wird per Hand bei der Übergabe.</div>';
+  h += '<div class="row" style="margin-top:14px"><button class="btn" data-act="print" data-k="' + k + '">Diese Urkunde drucken</button></div><div class="mut" style="margin-top:8px">Der Semester-Zeitraum steht oben auf der Urkunde.</div>';
   return h;
 }
 
